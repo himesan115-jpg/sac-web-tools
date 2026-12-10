@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M3U8 Downloader | SAC WEB TOOLS</title>
+<style>
+:root{color-scheme:light;--paper:#f5f5f0;--ink:#21231f;--muted:#545952;--line:#cdcec5;--accent:#ff633b}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 system-ui,-apple-system,"Yu Gothic UI",Meiryo,sans-serif}.shell{width:min(100% - 2.5rem,56rem);margin:auto}header{border-bottom:1px solid var(--line);padding:1rem 0}a{color:inherit}header a{font-weight:700;text-decoration:none}header span{background:var(--accent);padding:.15rem .45rem;margin-right:.6rem}main{padding:3rem 0}h1{font-size:clamp(2rem,6vw,4.5rem);font-weight:400;line-height:1.05;letter-spacing:-.06em;margin:0 0 1rem}p{margin:.5rem 0 1rem}.muted{color:var(--muted)}.panel{background:white;border:1px solid var(--line);border-radius:.75rem;padding:clamp(1rem,4vw,2rem);margin:1.5rem 0}label{display:block;font-weight:700;margin-bottom:.5rem}input[type=url]{display:block;width:100%;padding:.8rem;border:1px solid var(--line);border-radius:.4rem;font:inherit}input[type=checkbox]{accent-color:var(--ink)}.check{font-weight:400;margin:1rem 0}.buttons{display:flex;gap:.6rem;flex-wrap:wrap}button,.save{font:700 1rem/1.4 inherit;font-family:inherit;border:1px solid var(--ink);padding:.8rem 1.2rem;border-radius:.4rem;background:var(--ink);color:white;cursor:pointer;text-decoration:none}button.secondary{color:var(--ink);background:white}button:disabled{opacity:.45;cursor:not-allowed}progress{width:100%;accent-color:var(--accent);margin:1rem 0}.status{overflow-wrap:anywhere;white-space:pre-wrap}.error{color:#a32919}.save{display:inline-block;margin-top:1rem;background:var(--accent);color:var(--ink);border:0}footer{border-top:1px solid var(--line);padding:1rem 0;color:var(--muted);font-size:.85rem}small{display:block;color:var(--muted)}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="shell"><a href="./index.html"><span>S</span>SAC WEB TOOLS / ツール一覧</a></header>
+<main class="shell">
+<h1>M3U8 Downloader</h1>
+<p class="muted">商品動画を元の画質のままMP4へ。追加インストール・APIキー不要。</p>
+<div class="panel">
+<form id="form">
+<label for="url">M3U8 URL</label>
+<input id="url" type="url" placeholder="https://.../default.jobtemplate.hls360.m3u8" required autocomplete="off" spellcheck="false">
+<label class="check"><input id="high" type="checkbox" checked> 高解像度を優先（マスター内の最高画質／Amazonの命名形式では1080p版を確認）</label>
+<label class="check"><input id="rights" type="checkbox" required> 利用許諾のある動画素材です</label>
+<div class="buttons"><button id="start" type="submit">MP4に変換</button><button id="cancel" class="secondary" type="button" disabled>中止</button></div>
+</form>
+<progress id="progress" max="100" value="0"></progress>
+<div id="status" class="status" role="status" aria-live="polite">URLを貼り付けてください。</div>
+<a id="save" class="save" hidden download="video.mp4">MP4を保存 ↓</a>
+</div>
+<div class="panel"><strong>使い方</strong><ol><li>Chromeの開発者ツール（F12）→ Network を開く。</li><li>商品動画を再生し、m3u8で検索。対象のURLをコピー。</li><li>上に貼り付けて変換。完了したらMP4を保存。</li></ol>
+<small>非暗号化のVOD（録画済み動画）のみ。CORSで許可された配信元に対応。別音声トラック、バイト範囲、途中の形式変更、ライブ配信は未対応。入力動画は最大250 MiB。初回は変換エンジンの読み込みが必要です。動画データの処理はブラウザ内で行います。外部CDNからFFmpeg.wasmを読み込みます。</small></div>
+</main>
+<footer class="shell">SAC WEB TOOLS / 試験版 v0.1</footer>
+<script type="module">
+const $=id=>document.getElementById(id);
+const status=$("status"), progress=$("progress"), save=$("save"), start=$("start"), cancel=$("cancel");
+const LIMIT=250*1024*1024;
+let active=null, engine=null, resultURL=null;
+function report(message,pct,error=false){status.textContent=message;status.classList.toggle("error",error);if(pct!==undefined)progress.value=pct;}
+function safeURL(raw,base){const u=new URL(raw,base);if(u.protocol!=="https:"||u.username||u.password)throw new Error("HTTPSの動画URLのみ利用できます。");return u;}
+function attr(s,key){const m=s.match(new RegExp("(?:^|,)"+key+"=(?:\"([^\"]*)\"|([^,]*))"));return m?(m[1]??m[2]):"";}
+async function get(url,signal){let r;try{r=await fetch(safeURL(url).href,{mode:"cors",credentials:"omit",signal,referrerPolicy:"no-referrer"});}catch(e){if(signal.aborted)throw e;throw new Error("通信できません。配信元のCORS制限、接続状態、またはURLを確認してください。");}if(!r.ok)throw new Error("取得失敗（HTTP "+r.status+"）");safeURL(r.url);return r;}
+async function playlist(url,signal){const r=await get(url,signal);const text=await r.text();if(!text.trimStart().startsWith("#EXTM3U"))throw new Error("M3U8として読み込めないURLです。");return {url:r.url,lines:text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)};}
+function variants(p){const result=[];for(let i=0;i<p.lines.length;i++){const line=p.lines[i];if(!line.startsWith("#EXT-X-STREAM-INF:"))continue;const a=line.slice(18);const next=p.lines[i+1];if(!next||next.startsWith("#"))continue;const resolution=attr(a,"RESOLUTION");result.push({url:safeURL(next,p.url).href,resolution,height:Number(resolution.split("x")[1])||0,bandwidth:Number(attr(a,"BANDWIDTH"))||0,audio:attr(a,"AUDIO")});}return result.sort((a,b)=>b.height-a.height||b.bandwidth-a.bandwidth);}
+function media(p){
+const lines=p.lines;
+if(lines.some(x=>(x.startsWith("#EXT-X-KEY:")||x.startsWith("#EXT-X-SESSION-KEY:"))&&attr(x.slice(x.indexOf(":")+1),"METHOD")!=="NONE"))throw new Error("暗号化された動画は未対応です。");
+if(!lines.includes("#EXT-X-ENDLIST"))throw new Error("ライブ／未完了の配信は未対応です。");
+if(lines.some(x=>/^#EXT-X-(BYTERANGE|DISCONTINUITY)(:|$)/.test(x)))throw new Error("バイト範囲／途中の形式変更を含む動画は未対応です。");
+const maps=lines.filter(x=>x.startsWith("#EXT-X-MAP:"));
+if(maps.some(x=>attr(x.slice(11),"BYTERANGE")))throw new Error("バイト範囲付き初期化データは未対応です。");
+const init=[...new Set(maps.map(x=>attr(x.slice(11),"URI")))];
+if(init.length>1||(init.length===1&&!init[0]))throw new Error("初期化データの形式が未対応です。");
+const segments=lines.filter(x=>!x.startsWith("#")).map(x=>safeURL(x,p.url).href);
+if(!segments.length||!lines.some(x=>x.startsWith("#EXTINF:")))throw new Error("動画セグメントが見つかりません。");
+return {segments,init:init.length?safeURL(init[0],p.url).href:null};
+}
+async function choose(url,high,signal){
+let p=await playlist(url,signal), label="指定URL（解像度は変換時に確認）";
+let list=variants(p);
+if(list.length){
+if(p.lines.some(x=>x.startsWith("#EXT-X-SESSION-KEY:")&&attr(x.slice(x.indexOf(":")+1),"METHOD")!=="NONE"))throw new Error("暗号化された動画は未対応です。");
+const v=high?list[0]:list[list.length-1];
+if(v.audio&&p.lines.some(x=>x.startsWith("#EXT-X-MEDIA:")&&attr(x.slice(13),"TYPE")==="AUDIO"&&attr(x.slice(13),"GROUP-ID")===v.audio&&attr(x.slice(13),"URI")))throw new Error("別音声トラックの配信は未対応です。");
+p=await playlist(v.url,signal);label=v.resolution||"選択した配信品質";
+}else if(high){
+const u=new URL(url);
+const match=u.pathname.match(/hls(\d+)\.m3u8$/i);
+if(u.hostname==="m.media-amazon.com"&&match&&Number(match[1])<1080){
+let found=false;
+for(const quality of [1080,720,480].filter(n=>n>Number(match[1]))){
+const candidate=new URL(u.href);candidate.pathname=candidate.pathname.replace(/hls\d+\.m3u8$/i,"hls"+quality+".m3u8");
+report(quality+"p候補を確認中…",3);
+try{const q=await playlist(candidate.href,signal);media(q);p=q;label=quality+"p候補（ファイル名による推定）";found=true;break;}catch(e){if(signal.aborted)throw e;}
+}
+if(!found)throw new Error("元のURLより高解像度の候補は取得できませんでした。元の画質でよければ高解像度優先のチェックを外してください。");
+}
+}
+return {...media(p),label};
+}
+async function fetchBytes(url,signal){const r=await get(url,signal);const size=Number(r.headers.get("content-length"));if(size>LIMIT)throw new Error("動画がサイズ上限を超えています。");return new Uint8Array(await r.arrayBuffer());}
+function withTimeout(p,ms){let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("変換エンジンの処理がタイムアウトしました。CDNへの接続を確認してください。")),ms);})]).finally(()=>clearTimeout(timer));}
+$("form").addEventListener("submit",async e=>{
+e.preventDefault();if(active)return;
+const controller=new AbortController();active=controller;const signal=controller.signal;
+start.disabled=true;cancel.disabled=false;save.hidden=true;if(resultURL){URL.revokeObjectURL(resultURL);resultURL=null;}
+let workerURL=null, log=[], stage="URL確認";
+try{
+report("プレイリストを確認中…",1);
+const selected=await choose(safeURL($("url").value.trim()).href,$("high").checked,signal);
+const urls=selected.init?[selected.init,...selected.segments]:selected.segments;
+const parts=[];let size=0;
+stage="動画取得";
+for(let i=0;i<urls.length;i++){
+const bytes=await fetchBytes(urls[i],signal);size+=bytes.byteLength;
+if(size>LIMIT)throw new Error("動画が250 MiBを超えています。");
+parts.push(bytes);report(selected.label+"\n動画取得 "+(i+1)+" / "+urls.length+"（"+(size/1048576).toFixed(1)+" MiB）",5+75*(i+1)/urls.length);
+}
+if(signal.aborted)throw new Error("中止しました");
+stage="変換エンジン読み込み";report("MP4変換エンジンを読み込み中…",82);
+const base="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/dist/esm/";
+const core="https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm/";
+const {FFmpeg}=await withTimeout(import(base+"index.js"),60000);
+if(signal.aborted)throw new Error("中止しました");
+engine=new FFmpeg();
+engine.on("log",({message})=>{log.push(message);if(log.length>100)log.shift();});
+workerURL=URL.createObjectURL(new Blob(['import "'+base+'worker.js";'],{type:"text/javascript"}));
+await withTimeout(engine.load({classWorkerURL:workerURL,coreURL:core+"ffmpeg-core.js",wasmURL:core+"ffmpeg-core.wasm"}),120000);
+if(signal.aborted)throw new Error("中止しました");
+stage="MP4変換";report("元の画質のままMP4へ変換中…",90);
+const input=selected.init?"input.mp4":"input.ts";
+const joined=new Uint8Array(size);let offset=0;for(const part of parts){joined.set(part,offset);offset+=part.byteLength;}parts.length=0;
+await engine.writeFile(input,joined);
+const rc=await engine.exec(["-i",input,"-map","0:v:0","-map","0:a:0?","-c","copy","-movflags","+faststart","output.mp4"],120000);
+if(rc!==0)throw new Error("MP4変換失敗（コード "+rc+"）\n"+log.slice(-5).join("\n"));
+const out=await engine.readFile("output.mp4");if(!(out instanceof Uint8Array)||out.length<100)throw new Error("変換結果が空です。");
+const blob=new Blob([out],{type:"video/mp4"});
+const meta=document.createElement("video");meta.preload="metadata";resultURL=URL.createObjectURL(blob);
+const info=await new Promise(resolve=>{let timer=setTimeout(()=>resolve(null),5000);meta.onloadedmetadata=()=>{clearTimeout(timer);resolve({width:meta.videoWidth,height:meta.videoHeight,duration:meta.duration});};meta.onerror=()=>{clearTimeout(timer);resolve(null);};meta.src=resultURL;});
+if(signal.aborted)throw new Error("中止しました");
+meta.removeAttribute("src");meta.load();
+save.href=resultURL;save.download="video"+(info?.height?"-"+info.height+"p":"")+".mp4";save.hidden=false;
+report("変換完了｜"+(info?info.width+" × "+info.height+" px":"解像度の確認不可")+"｜"+(blob.size/1048576).toFixed(1)+" MiB\n「MP4を保存」をクリックしてください。",100);
+}catch(err){if(resultURL){URL.revokeObjectURL(resultURL);resultURL=null;}save.hidden=true;report(signal.aborted?"中止しました。":stage+"： "+(err?.message||String(err)),0,!signal.aborted);}
+finally{if(engine){try{engine.terminate();}catch{}engine=null;}if(workerURL)URL.revokeObjectURL(workerURL);active=null;start.disabled=false;cancel.disabled=true;}
+});
+cancel.addEventListener("click",()=>{if(active){active.abort();if(engine){try{engine.terminate();}catch{}engine=null;}report("中止中…",0);}});
+</script>
+</body>
+</html>
