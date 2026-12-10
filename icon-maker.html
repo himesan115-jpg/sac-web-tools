@@ -11,8 +11,9 @@
 <body>
 <header><a href="./index.html">← SAC WEB TOOLS</a></header>
 <main>
-<h1>ICON MAKER</h1><p>商品・サービスの特徴を短い訴求文言に。<br><small>v0.2 試験版｜APIなし・ブラウザ内抽出</small></p>
+<h1>ICON MAKER</h1><p>商品・サービスの特徴を短い訴求文言に。<br><small>v0.3 試験版｜APIなし・商品ページから取り込み</small></p>
 <section><h2>01｜商品情報</h2>
+<div style="border:1px solid var(--line);border-radius:8px;padding:1rem;margin-bottom:1rem"><strong>商品ページから取り込む（推奨）</strong><p>初回だけ、下のボタンをブックマークバーへドラッグ。商品ページを開いて登録したブックマークを押すと、別タブで文言を自動抽出します。本文を取得できない場合は、商品説明の文字を選択してから押してください。</p><div class="actions"><a id="bookmarklet" class="button" draggable="true">＋ ICON MAKER</a><button id="copyBookmarklet">登録用コードをコピー</button></div><small>ブックマークバー表示：Windows Ctrl＋Shift＋B／Mac ⌘＋Shift＋B。画像内の文字は対象外。商品本文だけを確認してから採用してください。</small></div>
 <p class="muted">URLから取得可能な商品説明、または貼り付けた説明文を辞書で分析します。外部サイトのアクセス制限により取得できない場合は、商品説明を貼り付けてください。AI・外部プロキシは使用しません。</p>
 <label for="brand">ブランド</label><input id="brand" list="brands" placeholder="共通"><datalist id="brands"></datalist>
 <label for="urls">商品・サービスのURL（複数可・1行1件）</label><textarea id="urls" rows="3" placeholder="https://..."></textarea>
@@ -35,10 +36,11 @@
 </main><footer>ICON MAKER · SAC WEB TOOLS ／ 外部AI APIなし・ブラウザ内処理</footer>
 <script src="./icon-maker-rules.js"></script>
 <script src="./icon-maker-extract.js"></script>
+<script src="./icon-maker-bookmarklet.js"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id), rules=window.ICON_RULES;
-let data=null, settings={dictionary:"",brands:{}};
+let data=null, captured=null, settings={dictionary:"",brands:{}};
 try{const saved=JSON.parse(localStorage.getItem("sac-icon-rules-v1")||"null");if(saved&&typeof saved.dictionary==="string"&&saved.brands&&typeof saved.brands==="object")settings=saved;}catch(e){}
 const cats=Object.keys(rules.categories);
 function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
@@ -75,11 +77,11 @@ async function getSource(url){
 }
 $("analyze").onclick=async()=>{const urls=$("urls").value.trim().split(/\s+/).filter(Boolean), pasted=$("source").value.trim(), sources=[], errors=[];if(!urls.length&&!pasted){$("status").textContent="URLまたは商品説明を入力してください。";return;}
  $("analyze").disabled=true;$("result").hidden=true;$("status").textContent="商品情報を取得・抽出しています…";
- try{if(pasted)sources.push({text:pasted,url:""});for(const url of urls.slice(0,3)){try{sources.push(await getSource(url));}catch(e){errors.push(url+"：取得不可。商品説明を貼り付けてください。");}}
+ try{if(pasted)sources.push({text:pasted,url:captured&&pasted===captured.text?captured.url:"",title:captured&&pasted===captured.text?captured.title:""});for(const url of urls.slice(0,3)){if(pasted&&captured&&url===captured.url)continue;try{sources.push(await getSource(url));}catch(e){errors.push(url+"：取得不可。商品説明を貼り付けてください。");}}
  if(urls.length>3)errors.push("URLは先頭3件のみ処理しました。");if(!sources.length){$("status").textContent=errors.join("\n");return;}
- data=normalize(window.ICON_EXTRACT(sources,{product:sources.find(s=>s.title)?.title||"商品・サービスの抽出結果",focus:$("focus").value,custom:$("dictionary").value+"\n"+$("brandRule").value}));data.warnings.push(...errors);$("status").textContent="抽出完了。"+(errors.length?"取得できなかったURLがあります。":"");render();
+ data=normalize(window.ICON_EXTRACT(sources,{product:sources.find(s=>s.title)?.title||"商品・サービスの抽出結果",focus:$("focus").value,custom:$("dictionary").value+"\n"+$("brandRule").value}));data.warnings.push(...errors);if(captured&&pasted===captured.text){data.warnings.push("取得方法："+captured.mode+"。商品名・仕様・対象範囲を元ページで確認してください。"+(captured.limited?"本文は先頭18,000文字のみ取得。":""));}$("status").textContent="抽出完了。"+(errors.length?"取得できなかったURLがあります。":"");render();
  }catch(e){$("status").textContent="抽出エラー："+e.message;}finally{$("analyze").disabled=false;}};
-$("sample").onclick=()=>{$("urls").value="";$("source").value="架空の商品説明\nUSB充電式。コードレス。静音設計。軽量設計。刃のみ水洗いOK。6段階調節。重量：約180g。";$("analyze").click();};
+$("sample").onclick=()=>{captured=null;$("urls").value="";$("source").value="架空の商品説明\nUSB充電式。コードレス。静音設計。軽量設計。刃のみ水洗いOK。6段階調節。重量：約180g。";$("analyze").click();};
 function move(from,index,to){const item=from.splice(index,1)[0];to.push(item);render();}
 function render(){if(!data)return;$("result").hidden=false;$("resultTitle").textContent=data.product;$("count").textContent="（"+data.recommended.length+"個）";$("preview").replaceChildren(...data.recommended.map(tile));$("warnings").textContent=data.warnings.length?data.warnings.join("\n"):"抽出時の注意事項なし（未確認項目がないことを保証するものではありません）。";
 function list(arr,target,selected){const root=$(target);root.replaceChildren();if(!arr.length)root.append(node("p","候補なし","muted"));arr.forEach((item,index)=>{const row=node("div",undefined,"item"), icon=tile(item), body=node("div"), input=node("input");input.value=item.text;input.setAttribute("aria-label","文言 "+(index+1));input.maxLength=100;input.oninput=()=>{item.text=input.value;icon.textContent=item.text;$("preview").replaceChildren(...data.recommended.map(tile));};body.append(input);
@@ -88,5 +90,18 @@ list(data.recommended,"selected",true);list(data.alternatives,"alternatives",fal
 $("add").onclick=()=>{data.recommended.push({text:"新しい文言",category:cats[1],reason:"手動追加",evidence:"未確認・要確認",url:"",color:""});render();};
 $("copySelected").onclick=()=>{if(data)copy(data.recommended.map(i=>i.text.trim()).filter(Boolean).join("\n"));};
 $("export").onclick=()=>{if(data)copy(JSON.stringify(data,null,2));};
+const bookmarkletCode=window.ICON_BOOKMARKLET(location.href);
+$("bookmarklet").href=bookmarkletCode;
+$("bookmarklet").onclick=e=>{e.preventDefault();tell("このリンクをブックマークバーにドラッグしてください。登録後、商品ページ上で押します。");};
+$("copyBookmarklet").onclick=()=>copy(bookmarkletCode);
+if(location.hash.startsWith("#capture=")){
+ const hash=location.hash;
+ history.replaceState(null,"",location.pathname+location.search);
+ try{
+  captured=window.ICON_CAPTURE_PARSE(hash);
+  $("urls").value=captured.url;$("source").value=captured.text;
+  $("analyze").click();
+ }catch(e){$("status").textContent="取り込み失敗："+e.message;}
+}
 </script>
 </body></html>
