@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amazon仕入れ・利益シミュレーター | Hanasaku R&amp;D</title>
+<style>
+:root{color-scheme:light;--ink:#182820;--muted:#516257;--leaf:#245a43;--line:#d9e2d8;--paper:#f5f5ed;--bad:#912e31}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",sans-serif}
+.shell{width:min(1160px,100% - 36px);margin:auto}
+header{padding:34px 0 25px;background:#192e24;color:#fafcf5;border-bottom:4px solid #cfe484}
+.brand{color:#deedac;font-size:13px;font-weight:700;letter-spacing:.08em}
+h1{font-size:clamp(27px,4.8vw,43px);line-height:1.25;margin:6px 0 9px;letter-spacing:-.035em}
+header p{margin:0;color:#e0ebdb}
+.toolbar{display:flex;gap:8px;margin-top:17px;flex-wrap:wrap}
+button{font:inherit;font-size:13px;font-weight:700;color:#192e24;background:#e5efc7;border:1px solid #e5efc7;border-radius:7px;padding:6px 12px;cursor:pointer}
+button.secondary{color:#f7faf4;background:transparent;border-color:#8ea18f}
+main{padding:22px 0 36px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px}
+h2{font-size:19px;margin:0 0 11px}
+h3{font-size:14px;margin:14px 0 5px;color:var(--leaf)}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 11px}
+label{display:block;font-size:12px;font-weight:650}
+input,select{display:block;width:100%;min-width:0;font:inherit;font-size:15px;color:var(--ink);background:#fbfcf9;border:1px solid #b6c5b7;border-radius:7px;padding:7px 8px;margin-top:3px}
+input:invalid{border-color:var(--bad)}
+:focus-visible{outline:3px solid #557a42;outline-offset:2px}
+.note,small{color:var(--muted);font-size:12px}
+.note{margin:6px 0}
+details{border-top:1px solid var(--line);margin-top:14px;padding-top:9px}
+summary{cursor:pointer;font-weight:700}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.card{background:#edf3e7;border:1px solid #d7e4d4;border-radius:10px;padding:11px}
+.card small{display:block;margin-top:6px}
+.card strong{display:block;font-size:clamp(20px,3vw,30px);line-height:1.25;font-variant-numeric:tabular-nums}
+.card[data-state="bad"]{background:#fbefed;border-color:#f0d0ca}
+.card[data-state="bad"] strong,.negative{color:var(--bad)}
+.card[data-state="good"] strong{color:var(--leaf)}
+#status{min-height:1.3em;margin:5px 0 10px}
+table{width:100%;border-collapse:collapse;margin-top:10px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 3px;border-bottom:1px solid var(--line);text-align:right;font-size:13px;overflow-wrap:anywhere}
+th:first-child{text-align:left}
+thead th{color:var(--muted);font-size:12px}
+td{width:27%}
+.highlight{background:#f0f4e9;font-weight:bold}
+a{color:var(--leaf)}
+.jump{display:none;margin-bottom:0}
+@media(max-width:760px){.jump{display:block}}
+@media(max-width:760px){.layout{grid-template-columns:1fr}}
+@media(max-width:360px){.shell{width:calc(100% - 22px)}.panel{padding:12px}}
+</style>
+</head>
+<body>
+<header><div class="shell">
+<div class="brand">Hanasaku R&amp;D</div>
+<h1>Amazon仕入れ・利益シミュレーター</h1>
+<p>自己発送とFBAを比べて、いくらまでなら仕入れられるかを見る。</p>
+<div class="toolbar"><button id="example" type="button">入力例を入れる</button><button id="clear" class="secondary" type="button">入力をリセット</button></div>
+</div></header>
+
+<main class="shell">
+<div class="layout">
+<section class="panel">
+<h2>商品の条件</h2>
+<form id="inputs" autocomplete="off">
+<div class="fields">
+<label>購入者の支払総額（円）<input id="price" type="number" inputmode="numeric" min="1" max="10000000" placeholder="送料・税込み"></label>
+<label>カテゴリー<select id="category">
+<option value="garden">ガーデニング・園芸用品</option><option value="pet">ペット用品</option><option value="garden">ホーム＆キッチン</option><option value="garden">DIY・工具</option><option value="sport">スポーツ＆アウトドア</option><option value="custom">手入力</option>
+</select></label>
+</div>
+<div class="fields" id="customFields" hidden style="margin-top:8px">
+<label>販売手数料率（税抜％）<input id="customRate" type="number" min="0" max="100" step="0.1" inputmode="decimal"></label>
+<label>最低販売手数料（税抜・円）<input id="minimum" type="number" min="0" inputmode="numeric" value="30"></label>
+</div>
+<h3>仕入れ</h3>
+<div class="fields">
+<label>仕入れ点数<input id="qty" type="number" inputmode="numeric" min="1" max="10000" value="5"></label>
+<label>目標利益（円／点）<input id="goal" type="number" inputmode="numeric" min="0" max="10000000" value="300"></label>
+<label>卸値（円／点）<input id="cost" type="number" inputmode="numeric" min="0" max="10000000" placeholder="未確認なら空欄"></label>
+<label>仕入れ先からの送料（円／一括）<input id="incoming" type="number" inputmode="numeric" min="0" max="10000000" placeholder="送料無料なら 0"></label>
+</div>
+<h3>発送</h3>
+<div class="fields">
+<label>自己発送の送料（円／点）<input id="postage" type="number" inputmode="numeric" min="0" max="10000000" value="240"></label>
+<label>自己発送の資材（円／点）<input id="packing" type="number" inputmode="numeric" min="0" max="10000000" value="30"></label>
+<label>FBAへの納品送料・資材（円／一括）<input id="inbound" type="number" inputmode="numeric" min="0" max="10000000" placeholder="かからない場合は 0"></label>
+<label>FBAの保管料など（円／点）<input id="storage" type="number" inputmode="decimal" min="0" max="10000000" step="0.01" placeholder="加味しない場合は 0"></label>
+</div>
+<p class="note">自己発送の初期値はクリックポスト240円＋資材30円（仮）。実際の梱包と送料に合わせて変更。</p>
+<details id="dimensions">
+<summary>FBAの梱包サイズ・重量</summary>
+<p class="note">販売する1点の外寸を入力。辺の順番は自由。手入力の配送代行料を入れると、その金額を優先。</p>
+<div class="fields">
+<label>辺1（cm）<input id="side1" type="number" inputmode="decimal" min="0.01" step="0.01"></label>
+<label>辺2（cm）<input id="side2" type="number" inputmode="decimal" min="0.01" step="0.01"></label>
+<label>辺3（cm）<input id="side3" type="number" inputmode="decimal" min="0.01" step="0.01"></label>
+<label>梱包済み重量（g）<input id="weight" type="number" inputmode="decimal" min="0.01" step="0.01"></label>
+<label>配送代行料を指定（円／点・税込）<input id="manualFba" type="number" inputmode="numeric" min="0" max="10000000" placeholder="空欄なら自動判定"></label>
+</div>
+</details>
+<p class="jump"><a href="#result-title">比較結果を見る ↓</a></p>
+</form>
+</section>
+
+<section class="panel results" aria-labelledby="result-title">
+<h2 id="result-title">仕入れ判断</h2>
+<div class="cards" aria-live="polite">
+<div class="card" id="selfCard"><span>自己発送の利益／点</span><strong id="selfProfit">—</strong><small id="selfHint"></small></div>
+<div class="card" id="fbaCard"><span>FBAの利益／点</span><strong id="fbaProfit">—</strong><small id="fbaHint"></small></div>
+</div>
+<p class="note" id="status" role="status"></p>
+<table aria-label="自己発送とFBAの比較">
+<thead><tr><th scope="col">比較項目</th><th scope="col">自己発送</th><th scope="col">FBA</th></tr></thead>
+<tbody id="breakdown"></tbody>
+</table>
+<p class="note">仕入れ上限は1円未満切り捨て。送料込み上限は「卸値＋仕入れ先からの送料」を合計した、1点あたりの予算。</p>
+<details>
+<summary>計算の前提と料金表</summary>
+<p class="note">日本の小口出品を想定。1点ごとに成約料110円（税込）。販売手数料は購入者の支払総額を基に、最低額と料率計算の大きい方に消費税を加えて概算。自己発送の購入者負担送料は、あらかじめ支払総額に含める。FBAは購入者支払総額と商品価格が同額と仮定。</p>
+<p class="note">FBAは標準100cmまで自動判定。範囲外の商品や個別料金がある商品は配送代行料を指定。返品・広告・税申告上の損益は別途。全点売れた場合の合計は、各点が同条件で売れた場合の概算。</p>
+<p class="note">料金確認日 2026年12月10日・手動更新。 <a href="https://sell.amazon.co.jp/pricing?mons_sel_locale=ja_JP">Amazon公式料金表</a> ／ <a href="https://www.post.japanpost.jp/service/send/domestic/delivery/clickpost/">日本郵便 クリックポスト</a></p>
+</details>
+</section>
+</div>
+</main>
+<script>
+"use strict";
+
+const amount = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 2 });
+const smallPlanFee = 110;
+const standardTiers = [
+  [20, 2000, 344, 410], [30, 2000, 358, 415], [40, 2000, 371, 420],
+  [50, 2000, 379, 425], [60, 2000, 391, 430], [80, 5000, 427, 472],
+  [100, 9000, 466, 532]
+];
+
+function referralRate(price, category, customRate) {
+  if (category === "custom") return customRate;
+  if (price <= 750) return 5;
+  if (category === "pet" && price <= 1500) return 8.4;
+  return category === "sport" ? 10.4 : 15.4;
+}
+
+function fbaDelivery(price, dimensions, weight, manualFee) {
+  if (manualFee !== null) return { fee: manualFee, tier: "配送代行料を手入力" };
+  if (dimensions.includes(null) || weight === null) return { fee: null, tier: "梱包サイズ・重量を入力" };
+  const [long, middle, short] = [...dimensions].sort((a, b) => b - a);
+  const low = price <= 1000;
+  if (long <= 25 && middle <= 18 && short <= 2 && weight <= 250) {
+    return { fee: low ? 222 : 288, tier: "FBA 小型" };
+  }
+  if (long <= 35 && middle <= 30 && short <= 3.3 && weight <= 1000) {
+    return { fee: low ? 252 : 318, tier: "FBA 標準（薄型）" };
+  }
+  const sum = Math.round((long + middle + short) * 100) / 100;
+  const bracket = standardTiers.find(([size, maxWeight]) => sum <= size && weight <= maxWeight);
+  if (!bracket) return { fee: null, tier: "標準範囲外・配送代行料を指定" };
+  return { fee: bracket[low ? 2 : 3], tier: "FBA 標準 " + bracket[0] + "cm枠" };
+}
+
+function scenario({ price, quantity, goal, cost, incoming, referral, delivery, extras }) {
+  const available = [price, referral, delivery, extras].every(Number.isFinite)
+    ? price - smallPlanFee - referral - delivery - extras : null;
+  const shippingShare = incoming === null || quantity === null ? null : incoming / quantity;
+  const landed = cost === null || shippingShare === null ? null : cost + shippingShare;
+  return {
+    landed,
+    profit: available === null || landed === null ? null : available - landed,
+    ceiling: available === null || goal === null ? null : available - goal,
+    wholesaleCeiling: available === null || goal === null || shippingShare === null
+      ? null : available - goal - shippingShare
+  };
+}
+
+function yen(value) {
+  return value === null ? "—" : amount.format(Math.round(value * 100) / 100) + "円";
+}
+
+function budget(value) {
+  if (value === null) return "—";
+  return value < 0 ? "条件未達" : yen(Math.floor(value + 1e-9));
+}
+
+const field = id => document.getElementById(id);
+const form = field("inputs");
+const body = field("breakdown");
+
+function number(id) {
+  const input = field(id);
+  return input.value === "" || !input.validity.valid ? null : input.valueAsNumber;
+}
+
+function row(label, left, right, highlight = false) {
+  const tr = document.createElement("tr");
+  if (highlight) tr.className = "highlight";
+  const name = document.createElement("th");
+  name.scope = "row";
+  name.textContent = label;
+  tr.append(name);
+  for (const value of [left, right]) {
+    const td = document.createElement("td");
+    td.textContent = value;
+    if (value.startsWith("-") || value === "条件未達") td.className = "negative";
+    tr.append(td);
+  }
+  body.append(tr);
+}
+
+function sumCosts(...values) {
+  return values.every(Number.isFinite) ? values.reduce((total, value) => total + value, 0) : null;
+}
+
+function updateCard(prefix, profit, goal, missing) {
+  field(prefix + "Profit").textContent = yen(profit);
+  field(prefix + "Hint").textContent = profit === null ? missing
+    : profit < 0 ? "赤字見込み" : goal === null ? "概算" : profit >= goal ? "目標を達成" : "目標まで " + yen(goal - profit);
+  field(prefix + "Card").dataset.state = profit === null ? "" : profit < 0 ? "bad" : "good";
+}
+
+function render() {
+  const category = field("category").value;
+  field("customFields").hidden = category !== "custom";
+  const price = number("price");
+  const quantity = number("qty");
+  const goal = number("goal");
+  const cost = number("cost");
+  const incoming = number("incoming");
+  const rate = referralRate(price, category, number("customRate"));
+  const minimum = category === "custom" ? number("minimum") : 30;
+  const referral = price === null || rate === null || minimum === null ? null
+    : Math.round(Math.max(price * rate / 100, minimum) * 1.1);
+  const postage = number("postage");
+  const packing = number("packing");
+  const fba = fbaDelivery(price, ["side1", "side2", "side3"].map(number), number("weight"), number("manualFba"));
+  const inbound = number("inbound");
+  const storage = number("storage");
+  const inboundUnit = inbound === null || quantity === null ? null : inbound / quantity;
+  const common = { price, quantity, goal, cost, incoming, referral };
+  const self = scenario({ ...common, delivery: postage, extras: packing });
+  const amazon = scenario({ ...common, delivery: price === null ? null : fba.fee, extras: sumCosts(inboundUnit, storage) });
+  updateCard("self", self.profit, goal, "売値・仕入れ・発送費を入力");
+  updateCard("fba", amazon.profit, goal, fba.fee === null ? fba.tier : "売値・仕入れ・FBA費用を入力");
+  field("status").textContent = price === null ? "購入者の支払総額を入力すると、比較を始められます。"
+    : cost === null ? "卸値が空欄でも、仕入れ上限を確認できます。"
+      : "FBA料金区分　" + fba.tier;
+  body.replaceChildren();
+  row("送料込み仕入れ上限／点", budget(self.ceiling), budget(amazon.ceiling), true);
+  row("卸値の上限／点（仕入れ送料別）", budget(self.wholesaleCeiling), budget(amazon.wholesaleCeiling));
+  row("仕入れ原価（送料込み）／点", yen(self.landed), yen(amazon.landed));
+  row("販売手数料／点" + (referral === null ? "" : "（" + rate + "%＋税）"), yen(referral), yen(referral));
+  row("小口成約料／点", yen(smallPlanFee), yen(smallPlanFee));
+  row("配送・配送代行料／点", yen(postage), yen(price === null ? null : fba.fee));
+  row("資材／納品送料・資材／点", yen(packing), yen(inboundUnit));
+  row("FBA保管料など／点", "—", yen(storage));
+  row("全点売れた場合の利益", yen(self.profit === null || quantity === null ? null : self.profit * quantity),
+    yen(amazon.profit === null || quantity === null ? null : amazon.profit * quantity));
+  const purchase = cost === null || quantity === null || incoming === null ? null : cost * quantity + incoming;
+  row("最初の仕入れ支払額", yen(purchase), yen(purchase));
+}
+
+field("example").addEventListener("click", () => {
+  form.reset();
+  field("category").value = "pet";
+  const sample = { price: 1480, cost: 470, incoming: 550, inbound: 650, storage: 2, side1: 18, side2: 12, side3: 1.8, weight: 55 };
+  for (const [id, value] of Object.entries(sample)) field(id).value = value;
+  field("dimensions").open = true;
+  render();
+});
+field("clear").addEventListener("click", () => {
+  form.reset();
+  field("dimensions").open = false;
+  render();
+  field("price").focus();
+});
+form.addEventListener("submit", event => event.preventDefault());
+form.addEventListener("input", render);
+render();
+</script>
+</body>
+</html>
