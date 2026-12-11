@@ -1,0 +1,22 @@
+.sac-tools-home {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0 0 12px;
+  padding: 6px 14px;
+  border: 1px solid #8aaba0;
+  border-radius: 7px;
+  background: #fff;
+  color: #145541;
+  font: 700 14px/1.4 system-ui, sans-serif;
+  text-decoration: none;
+}
+
+.sac-tools-home:hover {
+  background: #e6f2ec;
+}
+
+.sac-tools-home:focus-visible {
+  outline: 3px solid #277a5d;
+  outline-offset: 3px;
+}
